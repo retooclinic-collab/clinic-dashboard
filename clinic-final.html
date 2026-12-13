@@ -3257,14 +3257,18 @@ var _cardCharts={}, _cardRows=null, _cardGran='month';
 /* === 거래처 미확인(PG 뭉뚱그림) 감지·배너·메모 === */
 var _vendorChecks={};            // key -> {resolved, memo}
 var _showResolvedUnknown=false;
-var _PG_CORP={'2208155597':'KG이니시스','4118601799':'토스페이먼츠','1138521083':'NHN KCP','2178114493':'스마트로','2208115770':'PG(미확인)','1208197322':'KSNET','1168119948':'한국정보통신(KICC)'};
+var _PG_CORP={'2208155597':'KG이니시스','4118601799':'토스페이먼츠','1138521083':'NHN KCP','2178114493':'스마트로','2208115770':'KIS정보통신(KISPG)','1208197322':'KSNET','1168119948':'한국정보통신(KICC)'};
+/* 2026-12-13 보강(원장 승인): 결제대행(PG)·VAN 이름만 찍혀 실제 업체를 알 수 없는 결제.
+   card-automation/vendor_unknown_check.py 의 UNKNOWN_JS 와 정규식 원문이 글자 하나까지 같아야 한다 — 바꾸면 양쪽 같이 고치고
+   python -X utf8 -m unittest discover -s card-automation/tests  (같은 케이스 JSON으로 두 쪽 판정 대조). \w 쓰지 말 것(파이썬은 한글도 잡음). */
 function _cardVendorUnknown(r){
   var m=String(r.merchant||'').trim();
-  if(/^의약품결제(\(제휴\))?$/.test(m)) return true;
+  if(/^의약품\s*(결제|구매대금)(\(제휴\))?(_\d+)?$/.test(m)) return true;
   if(/^제약.*결제/.test(m)) return true;
-  if(/^전화결제$/.test(m)) return true;
-  if(/^KCP_\d+$/.test(m)) return true;
-  if(/^이니시스\(빌링\)$/.test(m)) return true;
+  if(/^전화결제(_\d+)?$/.test(m)) return true;
+  if(/^KCP_[A-Za-z0-9]+$/.test(m)) return true;
+  if(/^이니시스(\(빌링\))?$/.test(m)) return true;
+  if(/^(KIS정보통신|한국정보통신|KICC|KSNET|나이스정보통신|스마트로|토스페이먼츠|KG이니시스|NHN ?KCP)$/.test(m)) return true;
   return false;
 }
 function _cardPgName(r){ var c=String(r.corpNo||''); return _PG_CORP[c]||(c?('PG:'+c):''); }
