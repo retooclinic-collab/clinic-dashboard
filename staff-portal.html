@@ -2372,7 +2372,7 @@ qty = cc수. 1cc→1, 2cc→2
 ━━━━━━━━━━━━━━━━━━━━━━━━
 10. 결제/VIP/적립금
 ━━━━━━━━━━━━━━━━━━━━━━━━
-결제방식: 카=카드, 현/현금/자진=현금, 알리=알리페이, 위챗=위챗, 이체/계좌=계좌이체, 제로=제로페이 (현영=현금영수증은 수단 아님: 현+현영=현금, 이체·계좌+현영=계좌이체, 현영 단독=현금. 현금과 계좌이체는 절대 섞지 말 것)
+결제방식: 카=카드, 현/현금/자진/수표/자기앞/자기앞수표=현금, 알리=알리페이, 위챗=위챗, 이체/계좌=계좌이체, 제로=제로페이 (현영=현금영수증은 수단 아님: 현+현영=현금, 이체·계좌+현영=계좌이체, 현영 단독=현금. 현금과 계좌이체는 절대 섞지 말 것. 수표·자기앞수표는 현금으로 — "수표"라는 결제수단을 따로 만들지 말 것)
 "=447.7(카)" → totalAmount=447.7, 카드
 "=100(현,자진)" → totalAmount=100, 현금
 복합: "=200(카,위챗)" → 2가지 결제수단
@@ -2515,7 +2515,8 @@ price=만원. 텍스트에 가격 있으면 사용, 없으면 null.
 ━━━━━━━━━━━━━━━━━━━━━━━━
 "=200(카100,현100)" → payMethods:[{method:"카드",amt:100},{method:"현금",amt:100}]
 "=200(카150,알리50)" → payMethods:[{method:"카드",amt:150},{method:"알리페이",amt:50}]
-"카" → 카드 | "현", "현,자진", "현자진", "현영" → 현금 | "이체", "계좌", "이체,현영", "계좌,현영" → 계좌이체
+"카" → 카드 | "현", "현,자진", "현자진", "현영", "수표", "자기앞", "자기앞수표" → 현금 | "이체", "계좌", "이체,현영", "계좌,현영" → 계좌이체
+"=300(카100+수표200)" → payMethods:[{method:"카드",amt:100},{method:"현금",amt:200}] | "=200(자기앞100+현100)" → payMethods:[{method:"현금",amt:200}]
 "알리" → 알리페이 | "위챗" → 위챗 | "제로" → 제로페이
 "미수N" → misu=N (미수금)
 결제수단이 안 보이면 payMethods=[] 비워두기`;
@@ -4922,7 +4923,7 @@ function extractAmount(text){
   const m = text.match(/[=＝]\s*(-?[\d,]+\.?\d*)\s*(?:[mM만](?:원)?)/);
   if(m) return parseFloat(m[1].replace(/,/g,''));
   // (가격)/결제방식 패턴: 제네시스PTT(38.5)/카
-  const m2 = text.match(/\((-?[\d.]+)\)\s*\/\s*(?:카|현|알|위|이체)/i);
+  const m2 = text.match(/\((-?[\d.]+)\)\s*\/\s*(?:카|현|알|위|이체|수표|자기앞)/i);
   if(m2) return parseFloat(m2[1]);
   // =N(결제방식) 패턴 (m/M 생략): =183.7(91알리+나머지92.7카)
   const m2b = text.match(/[=＝]\s*(-?[\d,]+\.?\d*)\s*\(/);
@@ -5022,9 +5023,13 @@ function extractPayment(text){
   if(lastAmtPay){
     const totalAmt = parseFloat(lastAmtPay[1].replace(/,/g,''));
     // "이체+자진", "이체,자진" → 이체현영으로 통합 (분리 방지)
+    // "이체,현영", "계좌,현영100", "이체100,현영" → 계좌이체 1줄 (현영은 수단 아님, 앞 방식에 귀속)
     // "현,자진", "현+자진" → 현금자진으로 통합 (분리 방지)
+    // 수표·자기앞(자기앞수표) = 현금 (normalizePayMethod)
     const inner = lastAmtPay[2]
       .replace(/이체\s*[+,]\s*자진/gi, '이체현영')
+      .replace(/(이체|계좌)([\d.]*)\s*[+,]\s*현영(?![\d.])/gi, '$1현영$2')
+      .replace(/(이체|계좌)\s*[+,]\s*현영(?=[\d.])/gi, '$1현영')
       .replace(/현\s*[,+]\s*자진/gi, '현금자진');
     // ── 날짜+방식+건수 패턴 (예: "5/17위챗2건,5/18위챗1건") 처리 ──
     // "N건"은 횟수(카운트)이지 금액이 아님. 단일 방식이면 totalAmt로 단일 결제 처리하여
@@ -5061,7 +5066,7 @@ function extractPayment(text){
     // 분할결제: (120현금자진+50.5카), (400카+나머지알리), (카998.7 위챗850) 형태
     // 공백도 구분자로 사용 (방식+금액 형태: "카998.7 위챗850")
     // "154.7m 카" → "154.7카" 로 사전 결합 (금액m + 공백 + 방식 패턴)
-    const innerJoined = inner.replace(/([\d.]+)\s*[mM万]\s+(?=카|현|알리|위[챗쳇]+|이체|제로|자진)/g, '$1');
+    const innerJoined = inner.replace(/([\d.]+)\s*[mM万]\s+(?=카|현|알리|위[챗쳇]+|이체|제로|자진|수표|자기앞)/g, '$1');
     const parts = innerJoined.split(/[+,\/\s]+/).filter(Boolean).map(p => p.replace(/[mM万]\s*$/, ''));
     let remainderMethod = null; // "나머지" 키워드용
     parts.forEach(part => {
@@ -5101,6 +5106,8 @@ function extractPayment(text){
       const remainAmt = Math.round((totalAmt - knownSum)*100)/100;
       if(remainAmt > 0) splitDetails.push({method: remainderMethod, amt: remainAmt});
     }
+    // 수표·자기앞이 섞인 괄호(자기앞100+현100)는 현금 금액을 한 줄로 합친다
+    if(/수표|자기앞/.test(inner)) splitDetails = mergePayDetails(splitDetails, '현금');
     // 단일 결제방식이면 전체 금액 자동 채우기
     if(methods.length === 1 && splitDetails.length === 0 && totalAmt > 0){
       splitDetails.push({method: methods[0], amt: totalAmt});
@@ -5120,12 +5127,14 @@ function extractPayment(text){
 
   // 분할결제 폴백: (50현금+50카드+100위챗+129알리), (카998.7 위챗850) 형태
   if(methods.length === 0){
-    const splitPattern = /\(([^)]+(?:현금|카드|카|위[챗쳇]+|알리|이체|자진)[^)]*)\)/gi;
+    const splitPattern = /\(([^)]+(?:현금|카드|카|위[챗쳇]+|알리|이체|자진|수표|자기앞)[^)]*)\)/gi;
     const splitMatches = [...text.matchAll(splitPattern)];
     if(splitMatches.length > 0){
       splitMatches.forEach(match => {
         const innerFb = match[1]
           .replace(/이체\s*[+,]\s*자진/gi, '이체현영')
+          .replace(/(이체|계좌)([\d.]*)\s*[+,]\s*현영(?![\d.])/gi, '$1현영$2')
+          .replace(/(이체|계좌)\s*[+,]\s*현영(?=[\d.])/gi, '$1현영')
           .replace(/현\s*[,+]\s*자진/gi, '현금자진');
         const parts = innerFb.split(/[+,\/\s]+/).filter(Boolean);
         parts.forEach(part => {
@@ -5150,6 +5159,7 @@ function extractPayment(text){
             if(method && !methods.includes(method)) methods.push(method);
           }
         });
+        if(/수표|자기앞/.test(innerFb)) splitDetails = mergePayDetails(splitDetails, '현금');
       });
     }
   }
@@ -5200,13 +5210,24 @@ function normalizePayMethod(s){
   s = s.trim().toLowerCase();
   if(/카드|카$/.test(s)) return '카드';
   if(/이체|계좌/.test(s)) return '계좌이체';  // 이체·계좌(+현영/자진 붙어도) = 계좌이체
-  if(/현금|현\+자진|현,자진|현자진|현금자진|현영/.test(s)) return '현금';  // 현영 단독 = 현금 (현영은 수단 아님)
+  if(/현금|현\+자진|현,자진|현자진|현금자진|현영|수표|자기앞|^현$/.test(s)) return '현금';  // 현영 단독 = 현금 (현영은 수단 아님) · 수표·자기앞(자기앞수표) = 현금 (2026-12-23 원장) · 한 글자 '현' = 현금
   if(/위[챗쳇]+|wechat/.test(s)) return '위챗';
   if(/알리/.test(s)) return '알리페이';
   if(/자진/.test(s)) return '현금';
   if(/미수/.test(s)) return '미수';
   if(/제로|zero/.test(s)) return '제로페이';
   return null;
+}
+
+// 같은 결제수단 금액 여러 줄을 첫 줄에 합친다 (예: 자기앞100+현100 → 현금 200 한 줄)
+function mergePayDetails(list, method){
+  const out = []; let hit = null;
+  (list||[]).forEach(d => {
+    if(d.method !== method){ out.push(d); return; }
+    if(!hit){ hit = {method, amt: d.amt||0}; out.push(hit); }
+    else hit.amt = Math.round((hit.amt + (d.amt||0))*100)/100;
+  });
+  return out;
 }
 
 /* ══════════════════════════════════════════════
@@ -5944,6 +5965,7 @@ function _applyRegexFallbackAndRenderTable(){
     else if(_txtXfer && _pm.indexOf('계좌이체') < 0) warnings.push({text:'결제내역에 이체·계좌 — 결제수단에 계좌이체 없음', color:'#facc15'});
     else if(!_txtXfer && _pm.indexOf('계좌이체') >= 0) warnings.push({text:'결제수단 계좌이체 — 결제내역에 이체·계좌 표기 없음', color:'#facc15'});
     if(_pm.some(function(m){ return /\(/.test(m||''); })) warnings.push({text:'결제수단 이름은 현금/계좌이체로(괄호 없이)', color:'#facc15'});
+    if(_pm.some(function(m){ return /수표|자기앞/.test(m||''); })) warnings.push({text:'결제수단 수표·자기앞은 현금으로', color:'#facc15'});  // 2026-12-23 원장: 수표·자기앞수표 = 현금
     // 환불·취소(마이너스) 행 = 돌려준 시술명 + 마이너스 수량 (2-22, 2026-11-01 원장): 시술 개수·재료비가 상계되게
     if((Number(r.amount)||0) < 0){
       var _tx = r.treatments||[];
